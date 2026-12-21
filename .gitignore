@@ -1,0 +1,5 @@
+/tblg
+/dist/
+*.apk
+*.xapk
+.DS_Store
