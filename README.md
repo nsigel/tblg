@@ -46,8 +46,10 @@ tblg items 13182612 | jq '.menu_list[] | select(.content_type == "menu") | {name
 - Location: `--area`, or `--lat`, `--lon`, and `--radius` together
 - Price: `--meal lunch|dinner` with `--min-budget` and/or `--max-budget`
 - Availability: `--open-now`, `--open-sunday`, `--parking`, `--reservable`
-- Sort: `default`, `score`, `reviews`, `new`, `name`, `distance`, `reservations`, `access`
+- Sort: `default`, `new`, `distance`, `reservations`, `access`
 - Pagination: `--page`
+
+Score and review-count ranking are premium app features and are not exposed by Tabelog's anonymous session API. `tblg` rejects unsupported sort names instead of silently returning default-order results.
 
 Run `tblg <command> -h` for the complete flag list.
 

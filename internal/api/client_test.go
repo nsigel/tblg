@@ -69,3 +69,11 @@ func TestAPIError(t *testing.T) {
 		t.Fatalf("error = %#v", err)
 	}
 }
+
+func TestNewClientRejectsNonAbsoluteHTTPURL(t *testing.T) {
+	for _, baseURL := range []string{"/relative", "http://", "ftp://example.com"} {
+		if _, err := NewClient(nil, baseURL); err == nil {
+			t.Errorf("NewClient(%q) succeeded", baseURL)
+		}
+	}
+}

@@ -79,7 +79,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 func search(ctx context.Context, client *api.Client, args []string, stderr io.Writer) (json.RawMessage, error) {
 	fs := newFlags("search", stderr)
 	area := fs.String("area", "", "area name, in Japanese")
-	sort := fs.String("sort", "default", "default|score|reviews|new|name|distance|reservations|access")
+	sort := fs.String("sort", "default", "default|new|distance|reservations|access")
 	page := fs.Int("page", 1, "result page")
 	lat := fs.Float64("lat", 0, "latitude")
 	lon := fs.Float64("lon", 0, "longitude")
@@ -105,8 +105,7 @@ func search(ctx context.Context, client *api.Client, args []string, stderr io.Wr
 		query = strings.TrimSpace(*area + " " + query)
 	}
 	sortValue, ok := map[string]string{
-		"default": "defaultMode", "score": "totalRanking", "reviews": "reviewCountRanking",
-		"new": "newOpen", "name": "restaurantNameCoincidence", "distance": "distance",
+		"default": "defaultMode", "new": "newOpen", "distance": "distance",
 		"reservations": "reservationRanking", "access": "accessRanking",
 	}[*sort]
 	if !ok {
@@ -121,10 +120,21 @@ func search(ctx context.Context, client *api.Client, args []string, stderr io.Wr
 	if *area != "" {
 		values.Set("selected_area_keyword", *area)
 	}
-	coords := *lat != 0 || *lon != 0 || *radius != 0
+	coordinateFlags := flagsSet(fs, "lat", "lon", "radius")
+	latSet, lonSet, radiusSet := coordinateFlags[0], coordinateFlags[1], coordinateFlags[2]
+	coords := latSet || lonSet || radiusSet
 	if coords {
-		if *lat == 0 || *lon == 0 || *radius <= 0 {
+		if !latSet || !lonSet || !radiusSet || *radius <= 0 {
 			return nil, errors.New("--lat, --lon, and a positive --radius must be used together")
+		}
+		if *area != "" {
+			return nil, errors.New("--area cannot be combined with --lat/--lon/--radius")
+		}
+		if *lat < -90 || *lat > 90 {
+			return nil, errors.New("--lat must be between -90 and 90")
+		}
+		if *lon < -180 || *lon > 180 {
+			return nil, errors.New("--lon must be between -180 and 180")
 		}
 		values.Set("latitude", strconv.FormatFloat(*lat, 'f', -1, 64))
 		values.Set("longitude", strconv.FormatFloat(*lon, 'f', -1, 64))
@@ -155,6 +165,9 @@ func search(ctx context.Context, client *api.Client, args []string, stderr io.Wr
 				return nil, fmt.Errorf("--max-budget: %w", err)
 			}
 			values.Set("high_cost_type", v)
+		}
+		if *minBudget != 0 && *maxBudget != 0 && *minBudget > *maxBudget {
+			return nil, errors.New("--min-budget cannot exceed --max-budget")
 		}
 	}
 	if *openNow {
@@ -205,17 +218,22 @@ func items(ctx context.Context, client *api.Client, args []string, stderr io.Wri
 	if err := json.Unmarshal(raw, &obj); err != nil {
 		return nil, err
 	}
-	var list []map[string]any
-	if err := json.Unmarshal(obj["menu_list"], &list); err != nil {
+	var menuList []map[string]any
+	if err := json.Unmarshal(obj["menu_list"], &menuList); err != nil {
 		return nil, err
 	}
-	filtered := list[:0]
-	for _, item := range list {
-		if item["menu_type"] == *typeName {
-			filtered = append(filtered, item)
+	if *typeName == "course" {
+		obj["menu_list"] = json.RawMessage("[]")
+	} else {
+		filtered := menuList[:0]
+		for _, item := range menuList {
+			if item["menu_type"] == *typeName {
+				filtered = append(filtered, item)
+			}
 		}
+		obj["menu_list"], _ = json.Marshal(filtered)
+		obj["plan_list"] = json.RawMessage("[]")
 	}
-	obj["menu_list"], _ = json.Marshal(filtered)
 	return json.Marshal(obj)
 }
 
@@ -321,6 +339,16 @@ func oneOf(s string, values ...string) bool {
 		}
 	}
 	return false
+}
+
+func flagsSet(fs *flag.FlagSet, names ...string) []bool {
+	seen := make(map[string]bool, len(names))
+	fs.Visit(func(f *flag.Flag) { seen[f.Name] = true })
+	set := make([]bool, len(names))
+	for i, name := range names {
+		set[i] = seen[name]
+	}
+	return set
 }
 
 func writeJSON(w io.Writer, raw json.RawMessage) error {

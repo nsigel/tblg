@@ -52,7 +52,11 @@ func NewClient(httpClient *http.Client, baseURL string) (*Client, error) {
 		baseURL = DefaultBaseURL
 	}
 	baseURL = strings.TrimRight(baseURL, "/")
-	if _, err := url.ParseRequestURI(baseURL); err != nil {
+	parsed, err := url.ParseRequestURI(baseURL)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		if err == nil {
+			err = errors.New("must be an absolute HTTP(S) URL")
+		}
 		return nil, fmt.Errorf("invalid base URL: %w", err)
 	}
 	return &Client{baseURL: baseURL, http: httpClient, unique: newUUID()}, nil

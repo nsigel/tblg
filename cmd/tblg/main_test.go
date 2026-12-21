@@ -3,7 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"testing"
+
+	"github.com/nsigel/tblg/internal/api"
 )
 
 func TestOneID(t *testing.T) {
@@ -36,4 +43,90 @@ func TestSubcommandHelpSucceeds(t *testing.T) {
 	if stderr.Len() == 0 {
 		t.Fatal("expected flag help")
 	}
+}
+
+func TestSearchAcceptsZeroCoordinates(t *testing.T) {
+	var query url.Values
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/tabelog_appli/secret_token/generate" {
+			_, _ = io.WriteString(w, `{"secret_token":"test"}`)
+			return
+		}
+		query = r.URL.Query()
+		_, _ = io.WriteString(w, `{"restaurant_list":[]}`)
+	})
+
+	if _, err := search(context.Background(), client, []string{"--lat", "0", "--lon", "0", "--radius", "3", "寿司"}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if query.Get("latitude") != "0" || query.Get("longitude") != "0" || query.Get("range") != "3" {
+		t.Fatalf("coordinate query = %v", query)
+	}
+}
+
+func TestSearchRejectsUnsupportedAndInvalidOptions(t *testing.T) {
+	client, err := api.NewClient(nil, "http://127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, args := range map[string][]string{
+		"unsupported sort":    {"--sort", "score", "寿司"},
+		"partial coordinates": {"--lat", "35", "寿司"},
+		"invalid latitude":    {"--lat", "91", "--lon", "0", "--radius", "3", "寿司"},
+		"mixed locations":     {"--area", "東京", "--lat", "35", "--lon", "139", "--radius", "3", "寿司"},
+		"reversed budget":     {"--meal", "dinner", "--min-budget", "8000", "--max-budget", "3000", "寿司"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := search(context.Background(), client, args, io.Discard); err == nil {
+				t.Fatal("expected an error")
+			}
+		})
+	}
+}
+
+func TestItemTypeFiltersTheRelevantCollection(t *testing.T) {
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/tabelog_appli/secret_token/generate" {
+			_, _ = io.WriteString(w, `{"secret_token":"test"}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{
+			"menu_list":[{"menu_type":"food","name":"rice"},{"menu_type":"drink","name":"tea"},{"menu_type":"lunch","name":"set"}],
+			"plan_list":[{"name":"course"}]
+		}`)
+	})
+
+	for typeName, want := range map[string]struct{ menus, plans int }{
+		"food":   {1, 0},
+		"lunch":  {1, 0},
+		"course": {0, 1},
+	} {
+		t.Run(typeName, func(t *testing.T) {
+			raw, err := items(context.Background(), client, []string{"--type", typeName, "13182612"}, io.Discard)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got struct {
+				Menus []any `json:"menu_list"`
+				Plans []any `json:"plan_list"`
+			}
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatal(err)
+			}
+			if len(got.Menus) != want.menus || len(got.Plans) != want.plans {
+				t.Fatalf("menus=%d plans=%d, want %d and %d", len(got.Menus), len(got.Plans), want.menus, want.plans)
+			}
+		})
+	}
+}
+
+func testClient(t *testing.T, handler http.HandlerFunc) *api.Client {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	client, err := api.NewClient(server.Client(), server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
 }
