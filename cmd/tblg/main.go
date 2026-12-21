@@ -47,7 +47,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 
 	httpClient := &http.Client{Timeout: 20 * time.Second}
 	baseURL := os.Getenv("TBLG_BASE_URL")
-	client, err := api.NewClient(httpClient, baseURL)
+	client, err := api.NewClient(httpClient, baseURL, api.WithAuthToken(os.Getenv("TBLG_AUTH_TOKEN")))
 	if err != nil {
 		return err
 	}
@@ -79,7 +79,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 func search(ctx context.Context, client *api.Client, args []string, stderr io.Writer) (json.RawMessage, error) {
 	fs := newFlags("search", stderr)
 	area := fs.String("area", "", "area name, in Japanese")
-	sort := fs.String("sort", "default", "default|new|distance|reservations|access")
+	sort := fs.String("sort", "default", "default|score|new|distance|reservations|access")
 	page := fs.Int("page", 1, "result page")
 	lat := fs.Float64("lat", 0, "latitude")
 	lon := fs.Float64("lon", 0, "longitude")
@@ -105,7 +105,7 @@ func search(ctx context.Context, client *api.Client, args []string, stderr io.Wr
 		query = strings.TrimSpace(*area + " " + query)
 	}
 	sortValue, ok := map[string]string{
-		"default": "defaultMode", "new": "newOpen", "distance": "distance",
+		"default": "defaultMode", "score": "totalRanking", "new": "newOpen", "distance": "distance",
 		"reservations": "reservationRanking", "access": "accessRanking",
 	}[*sort]
 	if !ok {
@@ -116,6 +116,9 @@ func search(ctx context.Context, client *api.Client, args []string, stderr io.Wr
 		"free_keyword_search_mode": {"defaultMode"},
 		"sort_mode":                {sortValue},
 		"page":                     {strconv.Itoa(*page)},
+	}
+	if *sort == "score" {
+		values.Set("change_sort_flg", "1")
 	}
 	if *area != "" {
 		values.Set("selected_area_keyword", *area)
@@ -182,7 +185,24 @@ func search(ctx context.Context, client *api.Client, args []string, stderr io.Wr
 	if *reservable {
 		values.Set("reservation_type", "available")
 	}
-	return client.Get(ctx, "restaurant/search", values)
+	raw, err := client.Get(ctx, "restaurant/search", values)
+	if err != nil {
+		return nil, err
+	}
+	if *sort == "score" {
+		var response struct {
+			SearchedCondition struct {
+				SortMode string `json:"sort_mode"`
+			} `json:"searched_condition"`
+		}
+		if err := json.Unmarshal(raw, &response); err != nil {
+			return nil, fmt.Errorf("verify score sort: %w", err)
+		}
+		if response.SearchedCondition.SortMode != "totalRanking" {
+			return nil, errors.New("Tabelog rejected score sorting; set TBLG_AUTH_TOKEN from a Tabelog Premium app session")
+		}
+	}
+	return raw, nil
 }
 
 func store(ctx context.Context, client *api.Client, args []string, stderr io.Writer) (json.RawMessage, error) {

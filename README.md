@@ -32,10 +32,10 @@ tblg search --lat 35.6812 --lon 139.7671 --radius 3 \
 - Location: `--area`, or `--lat`, `--lon`, and `--radius` together
 - Budget: `--meal lunch|dinner`, `--min-budget`, `--max-budget`
 - Availability: `--open-now`, `--open-sunday`, `--parking`, `--reservable`
-- Sort: `default`, `new`, `distance`, `reservations`, `access`
+- Sort: `default`, `score`, `new`, `distance`, `reservations`, `access`
 - Pagination: `--page`
 
-Score and review-count sorts are unavailable through the anonymous session API. Unsupported sort names fail rather than returning default order.
+`--sort score` uses Tabelog's `totalRanking` order and requires a Tabelog Premium app session. Pass its auth token through `TBLG_AUTH_TOKEN`; the CLI verifies that Tabelog accepted the requested order and fails instead of silently returning default results. Tokens are read only from the environment and are never printed.
 
 ## Store data
 
@@ -70,4 +70,4 @@ Fields vary by restaurant and follow Tabelog's response.
 
 ## Limits
 
-`tblg` has no login, booking, posting, or account-mutation commands. It uses Tabelog's anonymous Android JSON session flow and was initially tested against `com.kakaku.tabelog` 11.34.0. The unofficial API may change; keep request volume reasonable and follow Tabelog's applicable terms.
+`tblg` has no login, booking, posting, or account-mutation commands. It uses Tabelog's Android JSON session flow, anonymously unless `TBLG_AUTH_TOKEN` is set, and was initially tested against `com.kakaku.tabelog` 11.34.0. The unofficial API may change; keep request volume reasonable and follow Tabelog's applicable terms.

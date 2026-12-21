@@ -70,7 +70,7 @@ func TestSearchRejectsUnsupportedAndInvalidOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, args := range map[string][]string{
-		"unsupported sort":    {"--sort", "score", "寿司"},
+		"unsupported sort":    {"--sort", "bogus", "寿司"},
 		"partial coordinates": {"--lat", "35", "寿司"},
 		"invalid latitude":    {"--lat", "91", "--lon", "0", "--radius", "3", "寿司"},
 		"mixed locations":     {"--area", "東京", "--lat", "35", "--lon", "139", "--radius", "3", "寿司"},
@@ -81,6 +81,39 @@ func TestSearchRejectsUnsupportedAndInvalidOptions(t *testing.T) {
 				t.Fatal("expected an error")
 			}
 		})
+	}
+}
+
+func TestSearchScoreSortUsesAndVerifiesServerRanking(t *testing.T) {
+	var query url.Values
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/tabelog_appli/secret_token/generate" {
+			_, _ = io.WriteString(w, `{"secret_token":"test"}`)
+			return
+		}
+		query = r.URL.Query()
+		_, _ = io.WriteString(w, `{"searched_condition":{"sort_mode":"totalRanking"},"restaurant_list":[{"total_score":4.5},{"total_score":4.4}]}`)
+	})
+
+	if _, err := search(context.Background(), client, []string{"--sort", "score", "寿司"}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if query.Get("sort_mode") != "totalRanking" || query.Get("change_sort_flg") != "1" {
+		t.Fatalf("score sort query = %v", query)
+	}
+}
+
+func TestSearchScoreSortRejectsSilentFallback(t *testing.T) {
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/tabelog_appli/secret_token/generate" {
+			_, _ = io.WriteString(w, `{"secret_token":"test"}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"searched_condition":{"sort_mode":"defaultMode"},"restaurant_list":[]}`)
+	})
+
+	if _, err := search(context.Background(), client, []string{"--sort", "score", "寿司"}, io.Discard); err == nil {
+		t.Fatal("expected fallback rejection")
 	}
 }
 

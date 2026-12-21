@@ -22,13 +22,20 @@ const (
 )
 
 type Client struct {
-	baseURL string
-	http    *http.Client
-	unique  string
+	baseURL   string
+	http      *http.Client
+	unique    string
+	authToken string
 
 	tokenOnce sync.Once
 	token     string
 	tokenErr  error
+}
+
+type Option func(*Client)
+
+func WithAuthToken(token string) Option {
+	return func(c *Client) { c.authToken = strings.TrimSpace(token) }
 }
 
 type Error struct {
@@ -44,7 +51,7 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("tabelog API: %s: %s (status %d)", e.Type, e.Message, e.Status)
 }
 
-func NewClient(httpClient *http.Client, baseURL string) (*Client, error) {
+func NewClient(httpClient *http.Client, baseURL string, options ...Option) (*Client, error) {
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 20 * time.Second}
 	}
@@ -59,7 +66,11 @@ func NewClient(httpClient *http.Client, baseURL string) (*Client, error) {
 		}
 		return nil, fmt.Errorf("invalid base URL: %w", err)
 	}
-	return &Client{baseURL: baseURL, http: httpClient, unique: newUUID()}, nil
+	client := &Client{baseURL: baseURL, http: httpClient, unique: newUUID()}
+	for _, option := range options {
+		option(client)
+	}
+	return client, nil
 }
 
 func (c *Client) Get(ctx context.Context, endpoint string, query url.Values) (json.RawMessage, error) {
@@ -117,6 +128,11 @@ func (c *Client) setHeaders(req *http.Request) {
 	req.Header.Set("X-Tabelog-Device-Model", "tblg-cli")
 	req.Header.Set("X-Tabelog-Device-Size", "0 x 0")
 	req.Header.Set("X-Tabelog-Device-Scale", "1")
+	if c.authToken != "" {
+		req.Header.Set("X-Tabelog-Auth-Token", c.authToken)
+	} else {
+		req.Header.Set("X-Tabelog-Logout-Status", "1")
+	}
 }
 
 func (c *Client) do(req *http.Request) (json.RawMessage, error) {
